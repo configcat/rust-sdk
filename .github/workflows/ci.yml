@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '0 8 * * 1'
   push:
-    branches: [ main ]
+    branches: [ '*' ]
     paths-ignore:
       - '**.md'
   pull_request:
