@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::builder::Options;
 use crate::constants::{CONFIG_FILE_NAME, SERIALIZATION_FORMAT_VERSION};
-use crate::errors::ClientError;
+use crate::errors::{ClientError, ErrorKind};
 use crate::fetch::fetcher::{FetchResponse, Fetcher};
 use crate::model::config::{entry_from_cached_json, process_overrides, Config, ConfigEntry};
 use crate::model::enums::DataGovernance;
@@ -120,7 +120,7 @@ impl ConfigService {
                         if !service.options.offline()
                             && !service.options.overrides().is_local() =>
                     {
-                        service.start_poll(*interval);
+                        service.start_poll(*interval)?;
                     }
                     _ => service.state.initialized(),
                 }
@@ -212,12 +212,20 @@ impl ConfigService {
         }
     }
 
-    fn start_poll(&self, interval: Duration) {
+    fn start_poll(&self, interval: Duration) -> Result<(), ClientError> {
+        let runtime = tokio::runtime::Handle::try_current().map_err(|err| {
+            ClientError::new(
+                ErrorKind::TokioRuntimeUnavailable,
+                format!(
+                    "Online AutoPoll requires an active Tokio runtime with timers enabled. ({err})"
+                ),
+            )
+        })?;
         let state = Arc::clone(&self.state);
         let opts = Arc::clone(&self.options);
         let token = self.cancellation_token.clone();
 
-        tokio::spawn(async move {
+        runtime.spawn(async move {
             let mut int = tokio::time::interval(interval);
             loop {
                 tokio::select! {
@@ -228,6 +236,7 @@ impl ConfigService {
                 }
             }
         });
+        Ok(())
     }
 }
 

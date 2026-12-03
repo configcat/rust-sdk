@@ -16,6 +16,9 @@ use std::time::Duration;
 pub enum PollingMode {
     /// Specifies how frequently the locally cached config will be refreshed by fetching the latest version from the remote server.
     ///
+    /// The interval must be non-zero. Unless initialized offline or with local-only overrides,
+    /// the client must be constructed within a Tokio runtime with timers enabled.
+    ///
     /// # Examples
     ///
     /// ```rust

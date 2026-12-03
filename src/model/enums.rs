@@ -68,7 +68,7 @@ impl Display for SettingType {
 }
 
 /// Segment comparison operator used during the evaluation process.
-#[derive(Debug, PartialEq, Deserialize_repr)]
+#[derive(Debug, PartialEq, Deserialize_repr, Clone)]
 #[repr(u8)]
 pub enum SegmentComparator {
     /// Checks whether the conditions of the specified segment are evaluated to true.
@@ -87,7 +87,7 @@ impl Display for SegmentComparator {
 }
 
 /// Prerequisite flag comparison operator used during the evaluation process.
-#[derive(Debug, PartialEq, Deserialize_repr)]
+#[derive(Debug, PartialEq, Deserialize_repr, Clone)]
 #[repr(u8)]
 pub enum PrerequisiteFlagComparator {
     /// Checks whether the evaluated value of the specified prerequisite flag is equal to the comparison value.
@@ -106,7 +106,7 @@ impl Display for PrerequisiteFlagComparator {
 }
 
 /// User Object attribute comparison operator used during the evaluation process.
-#[derive(Debug, PartialEq, Deserialize_repr)]
+#[derive(Debug, PartialEq, Deserialize_repr, Clone)]
 #[repr(u8)]
 pub enum UserComparator {
     /// Checks whether the comparison attribute is equal to any of the comparison values.

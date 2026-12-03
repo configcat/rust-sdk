@@ -12,6 +12,44 @@ use crate::utils::{log_record_init, rand_sdk_key, RecordingLogger};
 mod utils;
 
 #[tokio::test]
+async fn evaluation_error_event_id() {
+    log_record_init();
+    RecordingLogger::LOGS.take();
+
+    let client = Client::builder(rand_sdk_key().as_str()).polling_mode(PollingMode::Manual).offline(true).build().unwrap();
+    let details = client.get_flag_details("missing", None).await;
+
+    assert_eq!(details.error.unwrap().kind, configcat::ErrorKind::ConfigJsonNotAvailable);
+    let logs = RecordingLogger::LOGS.take();
+    assert!(logs.starts_with("ERROR [1000] "), "{logs}");
+}
+
+#[tokio::test]
+async fn fetch_error_event_id() {
+    log_record_init();
+    RecordingLogger::LOGS.take();
+
+    let mut server = mockito::Server::new_async().await;
+    let sdk_key = "configcat-sdk-1/TEST_KEY-0123456789012/1234567890123456789012";
+    let path = format!("/configuration-files/{sdk_key}/config_v6.json");
+    let client = Client::builder(sdk_key).base_url(server.url().as_str()).polling_mode(PollingMode::Manual).build().unwrap();
+
+    for status in [403, 404] {
+        let mock = server.mock("GET", path.as_str()).with_status(status).expect(1).create_async().await;
+        let err = client.refresh().await.unwrap_err();
+        let expected = format!("Your SDK Key seems to be wrong: ***************/**********************/****************789012. You can find the valid SDK Key at https://app.configcat.com/sdkkey. Status code: {status}");
+
+        assert_eq!(err.kind, configcat::ErrorKind::InvalidSdkKey);
+        assert_eq!(err.message, expected);
+        let logs = RecordingLogger::LOGS.take();
+        assert_eq!(logs, format!("ERROR [1100] {expected}\n"));
+        assert!(!logs.contains(sdk_key));
+        mock.assert_async().await;
+        mock.remove_async().await;
+    }
+}
+
+#[tokio::test]
 async fn prerequisite_circular_deps() {
     log_record_init();
 

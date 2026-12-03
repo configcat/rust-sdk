@@ -14,6 +14,7 @@ use crate::errors::ErrorKind::{
 use crate::fetch::fetcher::FetchResponse::{Failed, Fetched, NotModified};
 use crate::model::config::{entry_from_json, ConfigEntry};
 use crate::model::enums::RedirectMode;
+use crate::utils::mask_sdk_key;
 
 const CONFIGCAT_UA_HEADER: &str = "X-ConfigCat-UserAgent";
 
@@ -102,13 +103,14 @@ impl Fetcher {
             }
         }
         let msg = "Redirection loop encountered while trying to fetch config JSON. Please contact us at https://configcat.com/support".to_owned();
-        error!(event_id = RedirectLoop.as_u8(); "{msg}");
+        error!(event_id = RedirectLoop.as_i64(); "{msg}");
         Failed(ClientError::new(RedirectLoop, msg), true)
     }
 
     async fn fetch_http(&self, url: &str, etag: &str) -> FetchResponse {
         let final_url = format!(
             "{url}/configuration-files/{sdk_key}/{config_json_name}",
+            url = url.trim_end_matches('/'),
             sdk_key = self.sdk_key,
             config_json_name = CONFIG_FILE_NAME
         );
@@ -137,14 +139,14 @@ impl Fetcher {
                                 Ok(entry) => Fetched(entry),
                                 Err(parse_error) => {
                                     let msg = format!("Fetching config JSON was successful but the HTTP response content was invalid. {parse_error}");
-                                    error!(event_id = InvalidHttpResponseContent.as_u8(); "{msg}");
+                                    error!(event_id = InvalidHttpResponseContent.as_i64(); "{msg}");
                                     Failed(ClientError::new(InvalidHttpResponseContent, msg), true)
                                 }
                             }
                         }
                         Err(body_error) => {
                             let msg = format!("Fetching config JSON was successful but the HTTP response content was invalid. {body_error}");
-                            error!(event_id = InvalidHttpResponseContent.as_u8(); "{msg}");
+                            error!(event_id = InvalidHttpResponseContent.as_i64(); "{msg}");
                             Failed(ClientError::new(InvalidHttpResponseContent, msg), true)
                         }
                     }
@@ -154,24 +156,24 @@ impl Fetcher {
                     NotModified
                 }
                 code @ (404 | 403) => {
-                    let msg = format!("Your SDK Key seems to be wrong. You can find the valid SDK Key at https://app.configcat.com/sdkkey. Status code: {code}");
-                    error!(event_id = InvalidSdkKey.as_u8(); "{msg}");
+                    let msg = format!("Your SDK Key seems to be wrong: {}. You can find the valid SDK Key at https://app.configcat.com/sdkkey. Status code: {code}", mask_sdk_key(&self.sdk_key));
+                    error!(event_id = InvalidSdkKey.as_i64(); "{msg}");
                     Failed(ClientError::new(InvalidSdkKey, msg), false)
                 }
                 code => {
                     let msg = format!("Unexpected HTTP response was received while trying to fetch config JSON. Status code: {code}");
-                    error!(event_id = UnexpectedHttpResponse.as_u8(); "{msg}");
+                    error!(event_id = UnexpectedHttpResponse.as_i64(); "{msg}");
                     Failed(ClientError::new(UnexpectedHttpResponse, msg), true)
                 }
             },
             Err(error) => {
                 if error.is_timeout() {
                     let msg = "Request timed out while trying to fetch config JSON.".to_owned();
-                    error!(event_id = HttpRequestTimeout.as_u8(); "{msg}");
+                    error!(event_id = HttpRequestTimeout.as_i64(); "{msg}");
                     Failed(ClientError::new(HttpRequestTimeout, msg), true)
                 } else {
                     let msg = format!("Unexpected error occurred while trying to fetch config JSON. It is most likely due to a local network issue. Please make sure your application can reach the ConfigCat CDN servers (or your proxy server) over HTTP. {error}");
-                    error!(event_id = HttpRequestFailure.as_u8(); "{msg}");
+                    error!(event_id = HttpRequestFailure.as_i64(); "{msg}");
                     Failed(ClientError::new(HttpRequestFailure, msg), true)
                 }
             }
@@ -224,6 +226,30 @@ mod fetch_tests {
         .unwrap();
         let response = fetcher.fetch("").await;
         assert!(matches!(response, Fetched(_)));
+    }
+
+    #[tokio::test]
+    async fn fetch_http_normalizes_trailing_slashes() {
+        let mut server = mockito::Server::new_async().await;
+        for prefix in ["", "/proxy"] {
+            let path = format!("{prefix}{MOCK_PATH}");
+            let mock = server
+                .mock("GET", path.as_str())
+                .with_status(200)
+                .with_body(r#"{"f": {}, "s": []}"#)
+                .expect(3)
+                .create_async()
+                .await;
+
+            for suffix in ["", "/", "///"] {
+                let url = format!("{}{prefix}{suffix}", server.url());
+                let fetcher =
+                    Fetcher::new(&url, true, MOCK_KEY, "mode", Duration::from_secs(30)).unwrap();
+
+                assert!(matches!(fetcher.fetch("").await, Fetched(_)), "{url}");
+            }
+            mock.assert_async().await;
+        }
     }
 
     #[tokio::test]
@@ -303,7 +329,7 @@ mod fetch_tests {
         let response = fetcher.fetch("").await;
         if let FetchResponse::Failed(err, transient) = response {
             assert!(!transient);
-            assert_eq!(format!("{err}").as_str(), "Your SDK Key seems to be wrong. You can find the valid SDK Key at https://app.configcat.com/sdkkey. Status code: 404");
+            assert_eq!(format!("{err}").as_str(), "Your SDK Key seems to be wrong: key. You can find the valid SDK Key at https://app.configcat.com/sdkkey. Status code: 404");
         } else {
             panic!()
         }
@@ -311,7 +337,7 @@ mod fetch_tests {
         let response = fetcher.fetch("").await;
         if let FetchResponse::Failed(err, transient) = response {
             assert!(!transient);
-            assert_eq!(format!("{err}").as_str(), "Your SDK Key seems to be wrong. You can find the valid SDK Key at https://app.configcat.com/sdkkey. Status code: 403");
+            assert_eq!(format!("{err}").as_str(), "Your SDK Key seems to be wrong: key. You can find the valid SDK Key at https://app.configcat.com/sdkkey. Status code: 403");
         } else {
             panic!()
         }

@@ -44,13 +44,20 @@ pub struct EvaluationDetails<T> {
 }
 
 impl<T: Default> EvaluationDetails<T> {
-    pub(crate) fn from_err(val: T, key: &str, user: Option<User>, err: ClientError) -> Self {
+    pub(crate) fn from_err(
+        val: T,
+        key: &str,
+        user: Option<User>,
+        err: ClientError,
+        fetch_time: DateTime<Utc>,
+    ) -> Self {
         Self {
             value: val,
             key: key.to_owned(),
             is_default_value: true,
             user,
             error: Some(err),
+            fetch_time: (fetch_time != DateTime::<Utc>::MIN_UTC).then_some(fetch_time),
             ..EvaluationDetails::default()
         }
     }
