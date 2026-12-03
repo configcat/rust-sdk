@@ -19,7 +19,7 @@ Or add the following to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-configcat = "0.1"
+configcat = "0.2"
 ```
 
 ### 2. Go to the <a href="https://app.configcat.com/sdkkey" target="_blank">ConfigCat Dashboard</a> to get your *SDK Key*:
