@@ -4,6 +4,7 @@ use crate::errors::{ClientError, ErrorKind};
 use crate::model::enums::DataGovernance;
 use crate::modes::PollingMode;
 use crate::r#override::{FlagOverrides, OptionalOverrides};
+use crate::utils::mask_sdk_key;
 use crate::{Client, ConfigCache, OverrideBehavior, OverrideDataSource, User};
 use std::borrow::Borrow;
 use std::fmt::{Debug, Formatter};
@@ -54,22 +55,21 @@ impl Options {
         self.overrides.as_ref()
     }
 
-    pub(crate) fn default_user(&self) -> Option<&User> {
-        self.default_user.as_ref()
+    pub(crate) fn take_default_user(&mut self) -> Option<User> {
+        self.default_user.take()
     }
 }
 
 impl Debug for Options {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Options")
-            .field("sdk_key", &self.sdk_key)
+            .field("sdk_key", &mask_sdk_key(&self.sdk_key))
             .field("offline", &self.offline)
             .field("base_url", &self.base_url)
             .field("data_governance", &self.data_governance)
             .field("http_timeout", &self.http_timeout)
             .field("overrides", &self.overrides)
             .field("polling_mode", &self.polling_mode)
-            .field("default_user", &self.default_user)
             .finish_non_exhaustive()
     }
 }
@@ -209,6 +209,8 @@ impl ClientBuilder {
 
     /// Sets the [`PollingMode`] of the SDK.
     /// Default value is [`PollingMode::AutoPoll`] with `60` seconds poll interval.
+    /// AutoPoll requires a non-zero interval and, unless offline or using local-only overrides,
+    /// construction within a Tokio runtime with timers enabled.
     ///
     /// # Examples
     ///
@@ -272,6 +274,8 @@ impl ClientBuilder {
     /// This method fails in the following cases:
     /// - The given SDK key is empty or has an invalid format.
     /// - The initialization of the internal [`reqwest::Client`] failed.
+    /// - The AutoPoll interval is zero.
+    /// - Online AutoPoll is requested without an active Tokio runtime (unless using local-only overrides).
     ///
     /// # Examples
     ///
@@ -298,6 +302,13 @@ impl ClientBuilder {
             return Err(ClientError::new(
                 ErrorKind::InvalidSdkKey,
                 format!("SDK Key '{}' is invalid.", self.sdk_key),
+            ));
+        }
+        if matches!(&self.polling_mode, Some(PollingMode::AutoPoll(interval)) if interval.is_zero())
+        {
+            return Err(ClientError::new(
+                ErrorKind::InvalidPollingInterval,
+                "AutoPoll interval must be greater than zero.".to_owned(),
             ));
         }
         Client::with_options(self.build_options())

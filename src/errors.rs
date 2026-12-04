@@ -8,6 +8,10 @@ pub enum ErrorKind {
     NoError,
     /// Initialization of the internal [`reqwest::Client`] failed.
     HttpClientInitFailure,
+    /// The AutoPoll interval is zero.
+    InvalidPollingInterval,
+    /// Online AutoPoll initialization requires an active Tokio runtime.
+    TokioRuntimeUnavailable,
     /// The evaluation failed because the config JSON was not available locally.
     ConfigJsonNotAvailable = 1000,
     /// The evaluation failed because the key of the evaluated setting was not found in the config JSON.
@@ -39,9 +43,8 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    #![allow(clippy::cast_possible_truncation)]
-    pub(crate) fn as_u8(self) -> u8 {
-        self as u8
+    pub(crate) fn as_i64(self) -> i64 {
+        self as i64
     }
 }
 
@@ -67,3 +70,36 @@ impl Display for ClientError {
 }
 
 impl Error for ClientError {}
+
+#[cfg(test)]
+mod tests {
+    use super::ErrorKind;
+
+    #[test]
+    fn error_kind_event_ids() {
+        let cases = [
+            (ErrorKind::NoError, 0),
+            (ErrorKind::HttpClientInitFailure, 1),
+            (ErrorKind::InvalidPollingInterval, 2),
+            (ErrorKind::TokioRuntimeUnavailable, 3),
+            (ErrorKind::ConfigJsonNotAvailable, 1000),
+            (ErrorKind::SettingKeyMissing, 1001),
+            (ErrorKind::EvaluationFailure, 1002),
+            (ErrorKind::InvalidSdkKey, 1100),
+            (ErrorKind::UnexpectedHttpResponse, 1101),
+            (ErrorKind::HttpRequestTimeout, 1102),
+            (ErrorKind::HttpRequestFailure, 1103),
+            (ErrorKind::RedirectLoop, 1104),
+            (ErrorKind::InvalidHttpResponseContent, 1105),
+            (ErrorKind::InvalidHttpResponseWhenLocalCacheIsEmpty, 1106),
+            (ErrorKind::SettingValueTypeMismatch, 2002),
+            (ErrorKind::OfflineClient, 3200),
+            (ErrorKind::LocalOnlyClient, 3202),
+            (ErrorKind::ClientInitTimedOut, 4200),
+        ];
+
+        for (kind, expected) in cases {
+            assert_eq!(kind.as_i64(), expected, "{kind:?}");
+        }
+    }
+}

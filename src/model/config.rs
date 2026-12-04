@@ -141,7 +141,7 @@ pub fn post_process_config(config: &mut Config) {
 
         if let Some(rules) = value.targeting_rules.as_mut() {
             for rule in rules {
-                let rule_mut = Arc::get_mut(rule).unwrap();
+                let rule_mut = Arc::make_mut(rule);
                 if let Some(conditions) = rule_mut.conditions.as_mut() {
                     for cond in conditions {
                         if let Some(segment_condition) = cond.segment_condition.as_mut() {
@@ -253,7 +253,7 @@ pub struct Segment {
     pub conditions: Vec<UserCondition>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 /// Describes a targeting rule.
 pub struct TargetingRule {
     /// The value associated with the targeting rule or nil if the targeting rule has percentage options THEN part.
@@ -267,7 +267,7 @@ pub struct TargetingRule {
     pub percentage_options: Option<Vec<Arc<PercentageOption>>>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 /// Describes a condition that can contain either a [`UserCondition`], a [`SegmentCondition`], or a [`PrerequisiteFlagCondition`].
 pub struct Condition {
     /// Describes a condition that works with User Object attributes.
@@ -281,7 +281,7 @@ pub struct Condition {
     pub prerequisite_flag_condition: Option<PrerequisiteFlagCondition>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 /// Describes a condition that is based on a [`crate::User`] attribute.
 pub struct UserCondition {
     /// The value that the User Object attribute is compared to, when the comparator works with a single text comparison value.
@@ -359,7 +359,7 @@ impl Display for UserCondition {
 }
 
 /// Describes a condition that is based on a [`Segment`].
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 pub struct SegmentCondition {
     /// Identifies the segment that the condition is based on.
     #[serde(rename = "s")]
@@ -383,7 +383,7 @@ impl Display for SegmentCondition {
 }
 
 /// Describes a condition that is based on a prerequisite flag.
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 pub struct PrerequisiteFlagCondition {
     /// The key of the prerequisite flag that the condition is based on.
     #[serde(rename = "f")]
@@ -421,7 +421,7 @@ pub struct PercentageOption {
 }
 
 /// Describes a setting value along with related data.
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone)]
 pub struct ServedValue {
     /// The value associated with the targeting rule.
     #[serde(rename = "v")]
@@ -520,11 +520,51 @@ impl Display for SettingValue {
 
 #[cfg(test)]
 mod model_tests {
-    use crate::model::config::entry_from_cached_json;
+    use crate::model::config::{entry_from_cached_json, post_process_config, Config};
     use chrono::{DateTime, Utc};
     use std::str::FromStr;
+    use std::sync::Arc;
 
     static CONFIG_JSON: &str = r#"{"p":{"u":"https://cdn-global.configcat.com","r":0,"s":"FUkC6RADjzF0vXrDSfJn7BcEBag9afw1Y6jkqjMP9BA="},"f":{"testKey":{"t":1,"v":{"s": "testValue"}}}}"#;
+
+    #[test]
+    fn post_process_shared_rule() {
+        let mut config: Config = serde_json::from_str(
+            r#"{
+            "s": [{"n": "test segment", "r": []}],
+            "f": {
+                "flag": {
+                    "t": 0, "v": {"b": false},
+                    "r": [{"c": [{"s": {"s": 0, "c": 0}}], "s": {"v": {"b": true}}}]
+                }
+            }
+        }"#,
+        )
+        .unwrap();
+        let original_rule = config.settings["flag"].targeting_rules.as_ref().unwrap()[0].clone();
+
+        post_process_config(&mut config);
+
+        let processed_rule = &config.settings["flag"].targeting_rules.as_ref().unwrap()[0];
+        assert!(!Arc::ptr_eq(processed_rule, &original_rule));
+        let processed_segment = processed_rule.conditions.as_ref().unwrap()[0]
+            .segment_condition
+            .as_ref()
+            .unwrap()
+            .segment
+            .as_ref()
+            .unwrap();
+        assert!(Arc::ptr_eq(
+            processed_segment,
+            &config.segments.as_ref().unwrap()[0]
+        ));
+        assert!(original_rule.conditions.as_ref().unwrap()[0]
+            .segment_condition
+            .as_ref()
+            .unwrap()
+            .segment
+            .is_none());
+    }
 
     #[test]
     fn parse() {

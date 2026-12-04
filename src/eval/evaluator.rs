@@ -931,7 +931,8 @@ fn eval_number_compare(comp_val: f64, user_val: f64, comp: &UserComparator) -> C
 fn eval_date(comp_val: f64, user_val: f64, comp: &UserComparator) -> ConditionResult {
     match comp {
         BeforeDateTime => Success(user_val < comp_val),
-        _ => Success(user_val > comp_val),
+        AfterDateTime => Success(user_val > comp_val),
+        _ => Fatal("wrong date comparator".to_owned()),
     }
 }
 
@@ -987,4 +988,35 @@ fn log_attr_invalid(key: &str, attr: &str, reason: &str, cond_str: &str) {
 
 fn log_conv(cond: &UserCondition, key: &str, attr_val: &str) {
     warn!(event_id = 3005; "Evaluation of condition ({cond}) for setting '{key}' may not produce the expected result (the User.{} attribute is not a string value, thus it was automatically converted to the string value '{attr_val}'). Please make sure that using a non-string value was intended.", cond.comp_attr);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{eval_date, ConditionResult};
+    use crate::UserComparator::{AfterDateTime, BeforeDateTime, EqNum};
+
+    #[test]
+    fn date_comparators_use_strict_ordering() {
+        for (comparator, user_value, expected) in [
+            (BeforeDateTime, 9.0, true),
+            (BeforeDateTime, 10.0, false),
+            (BeforeDateTime, 11.0, false),
+            (AfterDateTime, 9.0, false),
+            (AfterDateTime, 10.0, false),
+            (AfterDateTime, 11.0, true),
+        ] {
+            assert!(matches!(
+                eval_date(10.0, user_value, &comparator),
+                ConditionResult::Success(actual) if actual == expected
+            ));
+        }
+    }
+
+    #[test]
+    fn date_comparison_rejects_unrelated_comparator() {
+        assert!(matches!(
+            eval_date(10.0, 11.0, &EqNum),
+            ConditionResult::Fatal(message) if message == "wrong date comparator"
+        ));
+    }
 }

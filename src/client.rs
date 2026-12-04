@@ -40,13 +40,14 @@ pub struct Client {
 }
 
 impl Client {
-    pub(crate) fn with_options(options: Options) -> Result<Self, ClientError> {
+    pub(crate) fn with_options(mut options: Options) -> Result<Self, ClientError> {
+        let default_user = options.take_default_user();
         let opts = Arc::new(options);
         match ConfigService::new(Arc::clone(&opts)) {
             Ok(service) => Ok(Self {
                 options: Arc::clone(&opts),
                 service,
-                default_user: Arc::new(Mutex::new(opts.default_user().cloned())),
+                default_user: Arc::new(Mutex::new(default_user)),
             }),
             Err(err) => Err(err),
         }
@@ -79,6 +80,7 @@ impl Client {
     /// # Errors
     ///
     /// This method fails if the given SDK key is empty or has an invalid format.
+    /// It also fails if there is no active Tokio runtime or HTTP client initialization fails.
     ///
     /// # Examples
     ///
@@ -113,12 +115,12 @@ impl Client {
     /// }
     /// ```
     pub async fn refresh(&self) -> Result<(), ClientError> {
-        if self.options.offline() {
+        if self.is_offline() {
             let err = ClientError::new(
                 ErrorKind::OfflineClient,
                 "Client is in offline mode, it cannot initiate HTTP calls.".to_owned(),
             );
-            warn!(event_id = err.kind.as_u8(); "{err}");
+            warn!(event_id = err.kind.as_i64(); "{err}");
             return Err(err);
         }
         if self.options.overrides().is_local() {
@@ -126,7 +128,7 @@ impl Client {
                 ErrorKind::LocalOnlyClient,
                 "Client has local-only overrides, it cannot initiate HTTP calls.".to_owned(),
             );
-            warn!(event_id = err.kind.as_u8(); "{err}");
+            warn!(event_id = err.kind.as_i64(); "{err}");
             return Err(err);
         }
         self.service.refresh().await
@@ -202,13 +204,13 @@ impl Client {
                     }
                 } else {
                     let err = ClientError::new(ErrorKind::SettingValueTypeMismatch, format!("The type of a setting must match the requested type. Setting's type was '{}' but the requested type was '{}'. Learn more: https://configcat.com/docs/sdk-reference/rust/#setting-type-mapping", eval_result.setting_type, type_name::<T>()));
-                    error!(event_id = err.kind.as_u8(); "{err}");
-                    EvaluationDetails::from_err(default, key, eval_user, err)
+                    error!(event_id = err.kind.as_i64(); "{err}");
+                    EvaluationDetails::from_err(default, key, eval_user, err, *result.fetch_time())
                 }
             }
             Err(err) => {
-                error!(event_id = err.kind.as_u8(); "{err}");
-                EvaluationDetails::from_err(default, key, eval_user, err)
+                error!(event_id = err.kind.as_i64(); "{err}");
+                EvaluationDetails::from_err(default, key, eval_user, err, *result.fetch_time())
             }
         }
     }
@@ -253,8 +255,8 @@ impl Client {
                 error: None,
             },
             Err(err) => {
-                error!(event_id = err.kind.as_u8(); "{err}");
-                EvaluationDetails::from_err(None, key, eval_user, err)
+                error!(event_id = err.kind.as_i64(); "{err}");
+                EvaluationDetails::from_err(None, key, eval_user, err, *result.fetch_time())
             }
         }
     }
@@ -329,8 +331,14 @@ impl Client {
                     ..EvaluationDetails::default()
                 },
                 Err(err) => {
-                    error!(event_id = err.kind.as_u8(); "{err}");
-                    EvaluationDetails::from_err(None, k, usr_clone, err)
+                    error!(event_id = err.kind.as_i64(); "{err}");
+                    EvaluationDetails::from_err(
+                        None,
+                        k,
+                        usr_clone,
+                        err,
+                        *config_result.fetch_time(),
+                    )
                 }
             };
             result.push(details);
@@ -435,12 +443,12 @@ impl Client {
     ///
     /// #[tokio::main]
     /// async fn main() {
-    ///     let mut client = Client::new("sdk-key").unwrap();
+    ///     let client = Client::new("sdk-key").unwrap();
     ///
     ///     client.set_default_user(User::new("user-id"));
     /// }
     /// ```
-    pub fn set_default_user(&mut self, user: User) {
+    pub fn set_default_user(&self, user: User) {
         self.set_def_user(Some(user));
     }
 
@@ -453,7 +461,7 @@ impl Client {
     ///
     /// #[tokio::main]
     /// async fn main() {
-    ///     let mut client = Client::builder("sdk-key")
+    ///     let client = Client::builder("sdk-key")
     ///         .default_user(User::new("user-id"))
     ///         .build()
     ///         .unwrap();
@@ -461,7 +469,7 @@ impl Client {
     ///     client.clear_default_user();
     /// }
     /// ```
-    pub fn clear_default_user(&mut self) {
+    pub fn clear_default_user(&self) {
         self.set_def_user(None);
     }
 
@@ -501,7 +509,7 @@ impl Client {
                     wait_timeout.as_secs()
                 ),
             );
-            warn!(event_id = err.kind.as_u8(); "{err}");
+            warn!(event_id = err.kind.as_i64(); "{err}");
             Err(err)
         }
     }
